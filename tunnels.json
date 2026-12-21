@@ -1,9 +1,13 @@
 {
-  "updated_at": "2026-12-22 01:59:56 WIB",
+  "updated_at": "2026-12-22 02:05:19 WIB",
   "routes": [
     {
       "name": "Jalur 1 \u2014 Serveo Cloud (.com)",
       "url": "https://eb88617b6cf614f9-103-49-239-253.serveousercontent.com"
+    },
+    {
+      "name": "Jalur 2 \u2014 Localhost.run (.life)",
+      "url": "https://6534bc741c85c7.app.lhr.life"
     },
     {
       "name": "Jalur 3 \u2014 Cloudflare Tunnel (.com)",
