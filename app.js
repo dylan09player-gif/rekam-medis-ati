@@ -5772,6 +5772,392 @@ function printStokOpnameDoc() {
   printWindow.document.close();
 }
 
+function getAllMedicinesExportRows() {
+  const sourceList = Array.isArray(appData.medicines) ? [...appData.medicines] : [];
+  sourceList.sort((a, b) => String(a?.nama || '').localeCompare(String(b?.nama || ''), 'id', { sensitivity: 'base' }));
+
+  let totalUnitStok = 0;
+  let totalNilaiModal = 0;
+  let totalNilaiJual = 0;
+  let totalMenipis = 0;
+  let totalAman = 0;
+
+  const items = sourceList.map((m, idx) => {
+    const stokVal = Number.isFinite(Number(m?.stok)) ? parseInt(m.stok, 10) : 0;
+    const modalVal = (m?.hargaModal !== undefined && m?.hargaModal !== null && m?.hargaModal !== '')
+      ? (parseFloat(m.hargaModal) || 0)
+      : 0;
+    const jualVal = (m?.harga !== undefined && m?.harga !== null && m?.harga !== '')
+      ? (parseFloat(m.harga) || 0)
+      : (parseFloat(m?.hargaJual) || 0);
+    const isLow = stokVal <= 10;
+    const statusText = isLow ? 'STOK MENIPIS' : 'AMAN';
+    const expDisplay = getMedicineExpDate(m);
+    const subModal = stokVal * modalVal;
+    const subJual = stokVal * jualVal;
+
+    totalUnitStok += stokVal;
+    totalNilaiModal += subModal;
+    totalNilaiJual += subJual;
+    if (isLow) totalMenipis++;
+    else totalAman++;
+
+    return {
+      no: idx + 1,
+      kode: (m?.kode && String(m.kode).trim()) ? String(m.kode).trim() : '-',
+      nama: String(m?.nama || '-').trim(),
+      expDate: expDisplay || '-',
+      kategori: (m?.kategori && String(m.kategori).trim()) ? String(m.kategori).trim() : 'Obat',
+      stok: stokVal,
+      hargaModal: modalVal,
+      hargaJual: jualVal,
+      satuan: (m?.satuan && String(m.satuan).trim()) ? String(m.satuan).trim() : 'tab',
+      status: statusText,
+      isLow,
+      subModal,
+      subJual
+    };
+  });
+
+  return {
+    items,
+    summary: {
+      totalJenis: items.length,
+      totalAman,
+      totalMenipis,
+      totalUnitStok,
+      totalNilaiModal,
+      totalNilaiJual
+    }
+  };
+}
+
+function exportAllMedicinesFullExcel() {
+  if (typeof XLSX === 'undefined') {
+    showToast('Pustaka SheetJS (Excel) belum termuat. Silakan muat ulang halaman.', 'error');
+    return;
+  }
+
+  const { items, summary } = getAllMedicinesExportRows();
+  if (items.length === 0) {
+    showToast('Data obat masih kosong untuk diunduh.', 'warning');
+    return;
+  }
+
+  const now = new Date();
+  const tglIndo = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const jamIndo = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  const dateFileStr = now.toISOString().split('T')[0];
+
+  // SHEET 1: Tabel Polos Siap Edit / Filter / Sort / Re-Import
+  const editableRows = items.map(it => ({
+    'NO': it.no,
+    'KODE': it.kode,
+    'NAMA OBAT': it.nama,
+    'EXPIRE DATE': it.expDate,
+    'KATEGORI': it.kategori,
+    'SISA STOK': it.stok,
+    'HARGA MODAL (RP)': it.hargaModal,
+    'HARGA JUAL (RP)': it.hargaJual,
+    'SATUAN': it.satuan,
+    'STATUS': it.status
+  }));
+
+  const wsEdit = XLSX.utils.json_to_sheet(editableRows);
+  wsEdit['!cols'] = [
+    { wch: 6 },
+    { wch: 14 },
+    { wch: 34 },
+    { wch: 15 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 16 }
+  ];
+  wsEdit['!autofilter'] = { ref: `A1:J${editableRows.length + 1}` };
+
+  // SHEET 2: Laporan Lengkap Berkop + Ringkasan Nilai Aset Stok
+  const aoa = [
+    ['DAFTAR SELURUH DATA OBAT & STOK APOTEK KLINIK'],
+    ['KLINIK NAFILA MEDIKA — PT ATI & ATI MEDIKA'],
+    [`Tanggal Unduh: ${tglIndo} Pukul ${jamIndo} WIB`],
+    [],
+    ['RINGKASAN DATA STOK OBAT'],
+    ['Total Jenis Obat Terdaftar', `${summary.totalJenis} Obat`, '', 'Total Unit Fisik (Semua Satuan)', summary.totalUnitStok],
+    ['Status Stok Aman (> 10)', `${summary.totalAman} Obat`, '', 'Total Nilai Aset Harga Modal (Rp)', summary.totalNilaiModal],
+    ['Status Stok Menipis (<= 10)', `${summary.totalMenipis} Obat`, '', 'Total Nilai Aset Harga Jual (Rp)', summary.totalNilaiJual],
+    [],
+    ['NO', 'KODE', 'NAMA OBAT', 'EXPIRE DATE', 'KATEGORI', 'SISA STOK', 'HARGA MODAL (RP)', 'HARGA JUAL (RP)', 'SATUAN', 'STATUS', 'SUBTOTAL MODAL (RP)', 'SUBTOTAL JUAL (RP)']
+  ];
+
+  items.forEach(it => {
+    aoa.push([
+      it.no,
+      it.kode,
+      it.nama,
+      it.expDate,
+      it.kategori,
+      it.stok,
+      it.hargaModal,
+      it.hargaJual,
+      it.satuan,
+      it.status,
+      it.subModal,
+      it.subJual
+    ]);
+  });
+
+  aoa.push([]);
+  aoa.push(['', '', 'GRAND TOTAL KESELURUHAN', '', '', summary.totalUnitStok, '', '', '', '', summary.totalNilaiModal, summary.totalNilaiJual]);
+  aoa.push([]);
+  aoa.push(['', 'Petugas Klinik / Gudang,', '', '', '', '', '', 'Mengetahui Pimpinan,']);
+  aoa.push([]);
+  aoa.push([]);
+  aoa.push(['', '( ______________________ )', '', '', '', '', '', 'dr. Dylan Fadhilah / dr. Isda Laily']);
+
+  const wsReport = XLSX.utils.aoa_to_sheet(aoa);
+  wsReport['!cols'] = [
+    { wch: 6 },
+    { wch: 14 },
+    { wch: 34 },
+    { wch: 15 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 16 },
+    { wch: 20 },
+    { wch: 20 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsEdit, 'Data Obat Siap Edit');
+  XLSX.utils.book_append_sheet(wb, wsReport, 'Ringkasan & Laporan');
+
+  const fileName = `Data_Seluruh_Obat_Klinik_Nafila_PT_ATI_${dateFileStr}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  showToast(`Berhasil mengunduh ${items.length} data obat ke Excel (${fileName})!`, 'success');
+}
+
+function printAllMedicinesDoc() {
+  const { items, summary } = getAllMedicinesExportRows();
+  if (items.length === 0) {
+    showToast('Data obat masih kosong untuk dicetak.', 'warning');
+    return;
+  }
+
+  const now = new Date();
+  const tglIndo = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const jamIndo = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+  const rowsHTML = items.map(it => {
+    const statusStyle = it.isLow
+      ? 'color: #b91c1c; background: #fee2e2; border: 1px solid #fca5a5; padding: 2px 6px; border-radius: 999px; font-weight: 700; font-size: 8pt; display: inline-block;'
+      : 'color: #065f46; background: #d1fae5; border: 1px solid #6ee7b7; padding: 2px 6px; border-radius: 999px; font-weight: 700; font-size: 8pt; display: inline-block;';
+    const stokColor = it.isLow ? 'color: #b91c1c; font-weight: 800;' : 'color: #0f172a; font-weight: 700;';
+    const expColor = it.expDate !== '-' ? 'color: #b91c1c; font-weight: 700;' : 'color: #64748b;';
+
+    return `
+      <tr>
+        <td style="text-align: center;">${it.no}</td>
+        <td style="text-align: center;">${escapeHtml(it.kode)}</td>
+        <td style="font-weight: 700;">${escapeHtml(it.nama)}</td>
+        <td style="text-align: center; ${expColor}">${escapeHtml(it.expDate)}</td>
+        <td>${escapeHtml(it.kategori)}</td>
+        <td style="text-align: center; ${stokColor}">${it.stok.toLocaleString('id-ID')}</td>
+        <td style="text-align: right;">Rp ${it.hargaModal.toLocaleString('id-ID')}</td>
+        <td style="text-align: right;">Rp ${it.hargaJual.toLocaleString('id-ID')}</td>
+        <td style="text-align: center;">${escapeHtml(it.satuan)}</td>
+        <td style="text-align: center;"><span style="${statusStyle}">${escapeHtml(it.status)}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    showToast('Pop-up diblokir browser. Izinkan pop-up untuk membuka pratinjau cetak.', 'warning');
+    return;
+  }
+
+  printWindow.document.write(`
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+      <meta charset="UTF-8">
+      <title>Cetak Seluruh Data Obat - Klinik Nafila Medika & PT ATI</title>
+      <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 72px 24px 28px 24px; color: #0f172a; background: #fff; }
+        .no-print-bar {
+          position: fixed;
+          top: 0; left: 0; right: 0;
+          background: #0f172a;
+          color: #f8fafc;
+          padding: 12px 24px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 10px;
+          z-index: 9999;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+          border-bottom: 3px solid #0284c7;
+        }
+        .toolbar-btn {
+          border: none;
+          padding: 8px 16px;
+          border-radius: 6px;
+          font-weight: 700;
+          font-size: 13px;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .btn-print { background: #0284c7; color: #fff; }
+        .btn-print:hover { background: #0369a1; }
+        .btn-excel { background: #059669; color: #fff; border: 1px solid #34d399; }
+        .btn-excel:hover { background: #047857; }
+        .btn-close { background: #334155; color: #fff; }
+        .btn-close:hover { background: #475569; }
+        .header { text-align: center; margin-bottom: 16px; border-bottom: 3px double #0f172a; padding-bottom: 10px; }
+        .header h2 { margin: 0 0 4px 0; font-size: 16pt; text-transform: uppercase; letter-spacing: 0.6px; }
+        .header h3 { margin: 0 0 4px 0; font-size: 11.5pt; font-weight: 600; color: #1e293b; }
+        .header .meta { font-size: 9.5pt; color: #334155; font-weight: 600; }
+        .summary-grid {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 10px;
+          margin-bottom: 16px;
+        }
+        .sum-card {
+          border: 1px solid #cbd5e1;
+          background: #f8fafc;
+          border-radius: 6px;
+          padding: 8px 10px;
+          text-align: center;
+        }
+        .sum-label { font-size: 8pt; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 3px; }
+        .sum-val { font-size: 11.5pt; font-weight: 800; color: #0f172a; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 9pt; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
+        th, td { border: 1px solid #334155; padding: 5px 6px; vertical-align: middle; }
+        th { background: #e2e8f0; color: #0f172a; text-transform: uppercase; font-size: 8.5pt; font-weight: 800; }
+        tbody tr:nth-child(even) { background: #f8fafc; }
+        .tfoot-row td { background: #e2e8f0; font-weight: 800; font-size: 9.5pt; }
+        .ttd-box { display: flex; justify-content: space-between; margin-top: 28px; text-align: center; font-size: 10pt; page-break-inside: avoid; }
+        .ttd-col { width: 32%; }
+        @media print {
+          body { padding: 0; }
+          .no-print-bar { display: none !important; }
+          @page { size: A4 landscape; margin: 1.1cm; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="no-print-bar">
+        <div>
+          <strong style="font-size: 14px;">📋 Pratinjau Cetak Seluruh Data Obat (${summary.totalJenis.toLocaleString('id-ID')} Obat)</strong>
+          <div style="font-size: 11.5px; color: #94a3b8;">Anda dapat mengunduh Excel (.xlsx) terlebih dahulu jika ingin mengedit data, atau langsung Cetak / Simpan PDF.</div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button class="toolbar-btn btn-excel" onclick="if(window.opener && typeof window.opener.exportAllMedicinesFullExcel === 'function'){ window.opener.exportAllMedicinesFullExcel(); } else { alert('Silakan klik tombol Download Excel di halaman utama aplikasi.'); }">
+            📊 Download Excel (.xlsx) Siap Edit
+          </button>
+          <button class="toolbar-btn btn-print" onclick="window.print()">
+            🖨️ Cetak / Simpan PDF (A4)
+          </button>
+          <button class="toolbar-btn btn-close" onclick="window.close()">
+            ✕ Tutup
+          </button>
+        </div>
+      </div>
+
+      <div class="header">
+        <h2>DAFTAR SELURUH DATA OBAT &amp; STOK APOTEK KLINIK</h2>
+        <h3>KLINIK NAFILA MEDIKA — PT ATI &amp; ATI MEDIKA</h3>
+        <div class="meta">Tanggal Cetak: ${tglIndo} (${jamIndo} WIB) • Total Item: ${summary.totalJenis.toLocaleString('id-ID')} Jenis Obat</div>
+      </div>
+
+      <div class="summary-grid">
+        <div class="sum-card">
+          <div class="sum-label">Total Jenis Obat</div>
+          <div class="sum-val">${summary.totalJenis.toLocaleString('id-ID')} Item</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-label">Stok Aman (&gt; 10)</div>
+          <div class="sum-val" style="color: #047857;">${summary.totalAman.toLocaleString('id-ID')} Item</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-label">Stok Menipis (&le; 10)</div>
+          <div class="sum-val" style="color: #b91c1c;">${summary.totalMenipis.toLocaleString('id-ID')} Item</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-label">Total Nilai Modal</div>
+          <div class="sum-val">Rp ${summary.totalNilaiModal.toLocaleString('id-ID')}</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-label">Total Nilai Jual</div>
+          <div class="sum-val" style="color: #0369a1;">Rp ${summary.totalNilaiJual.toLocaleString('id-ID')}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 4%;">No</th>
+            <th style="width: 8%;">Kode</th>
+            <th style="width: 24%;">Nama Obat</th>
+            <th style="width: 10%;">Expire Date</th>
+            <th style="width: 11%;">Kategori</th>
+            <th style="width: 8%;">Sisa Stok</th>
+            <th style="width: 11%;">Harga Modal (Rp)</th>
+            <th style="width: 11%;">Harga Jual (Rp)</th>
+            <th style="width: 6%;">Satuan</th>
+            <th style="width: 7%;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHTML}
+        </tbody>
+        <tfoot>
+          <tr class="tfoot-row">
+            <td colspan="5" style="text-align: right;">TOTAL KESELURUHAN (${summary.totalJenis.toLocaleString('id-ID')} JENIS OBAT):</td>
+            <td style="text-align: center;">${summary.totalUnitStok.toLocaleString('id-ID')}</td>
+            <td style="text-align: right;">Rp ${summary.totalNilaiModal.toLocaleString('id-ID')}</td>
+            <td style="text-align: right;">Rp ${summary.totalNilaiJual.toLocaleString('id-ID')}</td>
+            <td colspan="2" style="text-align: center;">Nilai Total Stok</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="ttd-box">
+        <div class="ttd-col">
+          Petugas Klinik PT ATI,<br><br><br><br>
+          ( ____________________ )
+        </div>
+        <div class="ttd-col">
+          Petugas Apotek Nafila,<br><br><br><br>
+          ( ____________________ )
+        </div>
+        <div class="ttd-col">
+          Mengetahui Pimpinan,<br><br><br><br>
+          <strong>dr. Dylan Fadhilah / dr. Isda Laily</strong>
+        </div>
+      </div>
+    </body>
+    </html>
+  `);
+  printWindow.document.close();
+}
+
+window.exportAllMedicinesFullExcel = exportAllMedicinesFullExcel;
+window.printAllMedicinesDoc = printAllMedicinesDoc;
+
 let currentGudangSearchQuery = '';
 
 function handleGudangSearch(query) {
@@ -18453,18 +18839,53 @@ function handleExcelObatSelected(event) {
 
       _parsedImportObat = rawRows.map(row => {
         const keys = Object.keys(row);
-        const findVal = (terms) => {
-          const matchKey = keys.find(k => terms.some(t => k.toLowerCase().replace(/[^a-z0-9]/g, '').includes(t)));
-          return matchKey ? String(row[matchKey]).trim() : '';
+        const normKey = (k) => k.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const findRaw = (terms, excludeTerms = []) => {
+          const matchKey = keys.find(k => {
+            const nk = normKey(k);
+            if (excludeTerms.some(ex => nk.includes(ex))) return false;
+            return terms.some(t => nk.includes(t));
+          });
+          return matchKey !== undefined ? row[matchKey] : '';
+        };
+        const findVal = (terms, excludeTerms = []) => {
+          const v = findRaw(terms, excludeTerms);
+          return v !== undefined && v !== null ? String(v).trim() : '';
+        };
+        const parseNum = (raw) => {
+          if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+          const cleaned = String(raw || '').replace(/[^0-9.-]/g, '');
+          return parseFloat(cleaned) || 0;
         };
 
-        const nama = findVal(['nama_obat', 'namaobat', 'nama', 'obat', 'item', 'medicine']);
-        const kategori = findVal(['kategori', 'jenis', 'golongan']) || 'Obat Bebas';
-        const stok = parseInt(findVal(['stok', 'stock', 'qty', 'jumlah'])) || 0;
-        const satuan = findVal(['satuan', 'unit']) || 'tab';
-        const harga = parseFloat(findVal(['harga', 'price', 'hargasatuan'])) || 0;
+        const nama = findVal(['namaobat', 'nama', 'obat', 'item', 'medicine']);
+        const rawKode = findVal(['kodeobat', 'kode', 'code']);
+        const kode = (rawKode && rawKode !== '-') ? rawKode : '';
+        const rawExp = findRaw(['expiredate', 'expdate', 'expired', 'kadaluarsa']);
+        let expDate = '';
+        if (typeof rawExp === 'number' && XLSX.SSF && typeof XLSX.SSF.parse_date_code === 'function') {
+          const d = XLSX.SSF.parse_date_code(rawExp);
+          if (d && d.y && d.m && d.d) {
+            expDate = `${String(d.d).padStart(2, '0')}/${String(d.m).padStart(2, '0')}/${d.y}`;
+          }
+        } else if (rawExp !== undefined && rawExp !== null) {
+          const s = String(rawExp).trim();
+          if (s && s !== '-') expDate = normalizeExpDate(s);
+        }
 
-        return { nama, kategori, stok, satuan, harga };
+        const kategori = findVal(['kategori', 'jenis', 'golongan']) || 'Obat';
+        const stok = Math.round(parseNum(findRaw(['sisastok', 'stok', 'stock', 'qty', 'jumlah'])));
+        const satuan = findVal(['satuan', 'unit']) || 'tab';
+        const rawHargaModal = findRaw(['hargamodal', 'modal']);
+        const hargaModal = rawHargaModal !== '' ? parseNum(rawHargaModal) : undefined;
+        const rawHargaJual = findRaw(['hargajual', 'hargasatuan', 'harga', 'price'], ['modal']);
+        const harga = parseNum(rawHargaJual);
+
+        const itemObj = { nama, kategori, stok, satuan, harga };
+        if (kode) itemObj.kode = kode;
+        if (expDate && expDate !== '-') itemObj.expDate = expDate;
+        if (hargaModal !== undefined) itemObj.hargaModal = hargaModal;
+        return itemObj;
       }).filter(o => o.nama);
 
       if (_parsedImportObat.length === 0) {

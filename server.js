@@ -1845,6 +1845,9 @@ app.post('/api/medicines/bulk-import', (req, res) => {
     const satuan = String(item.satuan || 'tab').trim();
     const harga = parseFloat(item.harga) || 0;
     const kategori = String(item.kategori || 'Obat').trim();
+    const kode = item.kode !== undefined ? String(item.kode).trim() : undefined;
+    const expDate = item.expDate !== undefined ? String(item.expDate).trim() : undefined;
+    const hargaModal = (item.hargaModal !== undefined && item.hargaModal !== '') ? (parseFloat(item.hargaModal) || 0) : undefined;
 
     const existingIndex = db.medicines.findIndex(m => m.nama.toLowerCase() === nama.toLowerCase());
 
@@ -1855,7 +1858,10 @@ app.post('/api/medicines/bulk-import', (req, res) => {
           stok,
           satuan,
           harga,
-          kategori
+          kategori,
+          ...(kode !== undefined && kode !== '-' ? { kode } : {}),
+          ...(expDate !== undefined && expDate !== '-' ? { expDate } : {}),
+          ...(hargaModal !== undefined ? { hargaModal } : {})
         };
         updated++;
       } else if (mode === 'update') {
@@ -1863,6 +1869,9 @@ app.post('/api/medicines/bulk-import', (req, res) => {
         if (satuan) db.medicines[existingIndex].satuan = satuan;
         if (harga > 0) db.medicines[existingIndex].harga = harga;
         if (kategori) db.medicines[existingIndex].kategori = kategori;
+        if (kode && kode !== '-') db.medicines[existingIndex].kode = kode;
+        if (expDate && expDate !== '-') db.medicines[existingIndex].expDate = expDate;
+        if (hargaModal !== undefined && hargaModal >= 0) db.medicines[existingIndex].hargaModal = hargaModal;
         updated++;
       } else {
         skipped++;
@@ -1874,7 +1883,10 @@ app.post('/api/medicines/bulk-import', (req, res) => {
         stok,
         satuan,
         harga,
-        kategori
+        kategori,
+        ...(kode && kode !== '-' ? { kode } : {}),
+        ...(expDate && expDate !== '-' ? { expDate } : {}),
+        ...(hargaModal !== undefined ? { hargaModal } : {})
       });
       added++;
     }

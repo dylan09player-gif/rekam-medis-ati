@@ -1730,6 +1730,21 @@ select.form-control {
   margin-bottom: 14px;
 }
 
+.gudang-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.gudang-header-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .gudang-subtabs {
   display: flex;
   gap: 8px;

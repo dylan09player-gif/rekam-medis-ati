@@ -27,12 +27,20 @@ else
     echo "✅ Docker sudah terinstall!"
 fi
 
-# 3. Setup Project Folder
+# 3. Setup Project Folder & Backup Database Produksi
 PROJECT_DIR="$HOME/rekam-medis-ati"
+if [ -d "/root/rekam-medis-ati" ] && [ ! -d "$PROJECT_DIR" ]; then
+    PROJECT_DIR="/root/rekam-medis-ati"
+fi
+
 if [ -d "$PROJECT_DIR" ]; then
+    echo "💾 Membackup database produksi (data/db.json) sebelum update..."
+    if [ -f "$PROJECT_DIR/data/db.json" ]; then
+        sudo mkdir -p "$HOME/backups"
+        sudo cp "$PROJECT_DIR/data/db.json" "$HOME/backups/db_$(date +%Y%m%d_%H%M%S).json"
+    fi
     echo "🔄 Memperbarui source code project..."
     cd "$PROJECT_DIR"
-    git reset --hard
     git pull origin main
 else
     echo "📥 Mengunduh repository project..."
@@ -40,13 +48,17 @@ else
     cd "$PROJECT_DIR"
 fi
 
-# 4. Jalankan Docker Compose
-echo "🚀 Membangun dan Menjalankan Aplikasi + Cloudflare Tunnel..."
-sudo docker compose down 2>/dev/null || true
-sudo docker compose up -d --build
-
-echo "⏳ Menunggu Cloudflare Tunnel aktif (10 detik)..."
-sleep 10
+# 4. Jalankan Docker Compose TANPA merestart/mengubah link Cloudflare Tunnel
+echo "🚀 Membangun dan Memperbarui Container Aplikasi (Tanpa Mengubah Link Cloudflare Tunnel)..."
+if sudo docker ps --format '{{.Names}}' | grep -q '^rekam-medis-tunnel$'; then
+    echo "🔒 Container rekam-medis-tunnel terdeteksi aktif — hanya me-rebuild rekam-medis-ati (--no-deps)..."
+    sudo docker compose up -d --build --no-deps rekam-medis-ati
+else
+    echo "🌐 Menjalankan aplikasi beserta Cloudflare Tunnel untuk pertama kali..."
+    sudo docker compose up -d --build
+    echo "⏳ Menunggu Cloudflare Tunnel aktif (10 detik)..."
+    sleep 10
+fi
 
 echo ""
 echo "================================================================="
